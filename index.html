@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IZTECH Campus Map - 3D GPS Navigation</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0f1a; color: #e8eaed; overflow: hidden; height: 100vh; width: 100vw; }
+    #map-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+    #ui-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+    .panel { pointer-events: auto; background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(100, 116, 139, 0.3); border-radius: 12px; padding: 16px; backdrop-filter: blur(10px); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4); }
+    .panel-title { font-size: 13px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+    .info-row { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; font-size: 13px; border-bottom: 1px solid rgba(100, 116, 139, 0.15); }
+    .info-row:last-child { border-bottom: none; }
+    .info-label { color: #64748b; }
+    .info-value { color: #e8eaed; font-weight: 500; text-align: right; }
+    .btn { pointer-events: auto; background: linear-gradient(135deg, #3b82f6, #2563eb); border: none; border-radius: 8px; color: white; font-size: 13px; font-weight: 600; padding: 10px 16px; cursor: pointer; transition: all 0.2s; width: 100%; }
+    .btn:hover { background: linear-gradient(135deg, #2563eb, #1d4ed8); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4); }
+    .btn:active { transform: translateY(0); }
+    .btn.secondary { background: linear-gradient(135deg, #475569, #334155); }
+    .btn.secondary:hover { background: linear-gradient(135deg, #334155, #1e293b); box-shadow: 0 4px 12px rgba(71, 85, 105, 0.4); }
+    .btn.test-active { background: linear-gradient(135deg, #22c55e, #16a34a); }
+    .btn.test-active:hover { background: linear-gradient(135deg, #16a34a, #15803d); box-shadow: 0 4px 12px rgba(34, 197, 94, 0.4); }
+    #top-left { position: absolute; top: 16px; left: 16px; width: 280px; }
+    #top-right { position: absolute; top: 16px; right: 16px; width: 260px; }
+    #bottom-center { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: 320px; text-align: center; }
+    .status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
+    .status-badge.loading { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.3); }
+    .status-badge.ready { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3); }
+    .status-badge.error { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); }
+    .route-info { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+    .route-metric { background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 8px; padding: 6px 12px; font-size: 12px; color: #93c5fd; }
+    #admin-btn { margin-top: 12px; }
+    #add-building-btn { position: absolute; right: 16px; bottom: 16px; width: 56px; height: 56px; padding: 0; border-radius: 50%; font-size: 30px; line-height: 1; }
+    #editor { position: absolute; right: 16px; top: 190px; width: 300px; max-height: calc(100vh - 280px); overflow-y: auto; }
+    .editor-head { display: flex; justify-content: space-between; gap: 8px; }
+    .icon-btn, #room-list button { background: none; border: 0; color: #94a3b8; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 6px; }
+    .field { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 10px; }
+    .field input, #room-row input { width: 100%; min-width: 0; margin-top: 4px; padding: 8px 10px; font-size: 14px; color: #e8eaed; background: #0a0f1a; border: 1px solid #475569; border-radius: 8px; }
+    #editor-size { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 12px; }
+    #room-row { display: flex; gap: 8px; }
+    #room-row input { margin: 0; }
+    #room-row .btn { width: auto; }
+    #room-list { list-style: none; margin: 4px 0 10px; max-height: 140px; overflow-y: auto; font-size: 13px; }
+    #room-list li { display: flex; justify-content: space-between; padding: 5px 0; overflow-wrap: anywhere; }
+    #editor-actions, .row { display: flex; gap: 8px; }
+    #editor-actions { margin-top: 12px; }
+    .btn.danger { background: #b91c1c; }
+    #login-dialog { margin: auto; width: min(320px, calc(100vw - 32px)); color: #e8eaed; }
+    #login-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    #login-error { min-height: 18px; margin-bottom: 8px; font-size: 12px; color: #fca5a5; }
+    .hidden { display: none !important; }
+    @media (max-width: 768px) { #top-left, #top-right, #bottom-center { width: calc(100vw - 32px); left: 16px; right: auto; transform: none; } #bottom-center { bottom: 16px; } #editor { top: auto; left: 16px; width: auto; bottom: 16px; max-height: 60vh; z-index: 2; } #add-building-btn { bottom: 124px; } }
+  </style>
+</head>
+<body>
+  <canvas id="map-canvas"></canvas>
+  <div id="ui-overlay">
+    <div id="top-left">
+      <div class="panel">
+        <div class="panel-title">Building Info</div>
+        <div id="building-info">
+          <div class="info-row"><span class="info-label">Name</span><span class="info-value" id="info-name">-</span></div>
+          <div class="info-row"><span class="info-label">Type</span><span class="info-value" id="info-type">-</span></div>
+          <div class="info-row"><span class="info-label">Height</span><span class="info-value" id="info-height">-</span></div>
+          <div class="info-row"><span class="info-label">Levels</span><span class="info-value" id="info-levels">-</span></div>
+        </div>
+      </div>
+    </div>
+    <div id="top-right">
+      <div class="panel">
+        <div class="panel-title">Status</div>
+        <div id="status-badge" class="status-badge loading">Loading Campus...</div>
+        <div id="route-info" class="route-info hidden"></div>
+        <button id="admin-btn" type="button" class="btn secondary">Yönetici Modu</button>
+      </div>
+    </div>
+    <button id="add-building-btn" type="button" class="btn hidden" aria-label="Bina ekle" title="Bina ekle">+</button>
+    <form id="editor" class="panel hidden">
+      <div class="editor-head">
+        <div class="panel-title" id="editor-title"></div>
+        <button id="editor-close" type="button" class="icon-btn" aria-label="Kapat">×</button>
+      </div>
+      <div id="editor-admin">
+        <label class="field">Bina ismi<input id="edit-name" maxlength="100" autocomplete="off"></label>
+      </div>
+      <div class="field" style="margin-bottom: 0">Sınıflar</div>
+      <ul id="room-list"></ul>
+      <div id="room-row">
+        <input id="room-input" maxlength="60" placeholder="Sınıf ekle" aria-label="Sınıf ekle" autocomplete="off">
+        <button id="room-add" type="button" class="btn secondary">Ekle</button>
+      </div>
+      <div id="editor-size">
+        <label class="field">Genişlik (m)<input id="edit-width" type="number" min="1" max="500" step="any"></label>
+        <label class="field">Derinlik (m)<input id="edit-depth" type="number" min="1" max="500" step="any"></label>
+        <label class="field">Yükseklik (m)<input id="edit-height" type="number" min="1" max="500" step="any"></label>
+        <label class="field">Açı (°)<input id="edit-rotation" type="number" step="any"></label>
+      </div>
+      <div id="editor-actions">
+        <button type="submit" class="btn">Kaydet</button>
+        <button id="editor-delete" type="button" class="btn danger">Binayı Sil</button>
+      </div>
+    </form>
+    <div id="bottom-center">
+      <div class="panel" style="display: inline-block; width: auto; min-width: 300px;">
+        <button id="test-mode-btn" class="btn">Test Mode (Click Map to Set Location)</button>
+        <div style="margin-top: 8px; font-size: 11px; color: #64748b;">Start: IZTECH Rectorate (38.3188, 26.6400)</div>
+      </div>
+    </div>
+  </div>
+  <dialog id="login-dialog" class="panel">
+    <form id="login-form">
+      <div class="panel-title">Yönetici Girişi</div>
+      <label class="field">Şifre<input id="login-password" type="password" inputmode="numeric" autocomplete="off"></label>
+      <div id="login-error" role="alert"></div>
+      <div class="row">
+        <button type="submit" class="btn">Giriş</button>
+        <button id="login-cancel" type="button" class="btn secondary">Vazgeç</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
